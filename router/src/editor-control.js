@@ -105,8 +105,15 @@ function removeRegistryFile(pid) {
 
 var SPAWN_LOCK_PREFIX = 'spawn-lock-';
 
+/** Windows 的同一项目可能由 Dashboard 和 Gateway 用不同大小写、分隔符启动。 */
+function projectKey(projectPath) {
+    if (!projectPath || process.platform !== 'win32') return projectPath;
+    return path.resolve(projectPath).toLowerCase();
+}
+
 function spawnLockPath(projectPath) {
     // projectPath 整体做 key：不同 worktree 的同名项目路径不同，各锁各的
+    projectPath = projectKey(projectPath);
     var hash = crypto.createHash('md5').update(String(projectPath)).digest('hex').slice(0, 10);
     var short = sanitize(path.basename(projectPath || 'unknown'));
     return path.join(REGISTRY_DIR, SPAWN_LOCK_PREFIX + short + '-' + hash + '.json');
@@ -168,25 +175,29 @@ function resolveTarget(args) {
     var entries = activeEditors();
 
     if (args.pid) {
-        var byPid = entries.filter(function (e) { return e.pid === args.pid; });
+        var byPid = entries.filter(function (e) {
+            return e.pid === args.pid && (!args.projectPath || projectKey(e.projectPath) === projectKey(args.projectPath));
+        });
         if (byPid.length) return byPid[0];
         throw new Error('editor-control: 没有 pid=' + args.pid + ' 的活跃编辑器。当前活跃：' + describeActive());
     }
     if (args.projectPath) {
-        var byPath = entries.filter(function (e) { return e.projectPath === args.projectPath; });
-        if (byPath.length) return byPath[0];
+        var byPath = entries.filter(function (e) { return projectKey(e.projectPath) === projectKey(args.projectPath); });
+        if (byPath.length === 1) return byPath[0];
+        if (byPath.length > 1) throw new Error('项目有多个活跃编辑器，请指定 pid。');
         throw new Error('editor-control: 没有 projectPath=' + args.projectPath + ' 的活跃编辑器。当前活跃：' + describeActive());
     }
     if (args.shortName) {
         var want = sanitize(args.shortName);
         var byName = entries.filter(function (e) { return sanitize(e.projectShortName) === want; });
-        if (byName.length) return byName[0];
+        if (byName.length === 1) return byName[0];
+        if (byName.length > 1) throw new Error('简称匹配多个编辑器，请指定项目路径和 pid。');
         throw new Error('editor-control: 没有 shortName=' + args.shortName + ' 的活跃编辑器。当前活跃：' + describeActive());
     }
     // 无指定
     if (entries.length === 1) return entries[0];
     if (entries.length === 0) {
-        throw new Error('editor-control: 没有活跃的 Cocos 编辑器。若编辑器未运行，请用 editor_restart 并显式传 projectPath（无法从空注册表推断项目路径）。');
+        throw new Error('editor-control: 没有已注册的活跃编辑器，请按项目路径等待连接。');
     }
     throw new Error('editor-control: 有多个活跃编辑器，请用 shortName / projectPath / pid 指定。当前活跃：' + describeActive());
 }
@@ -281,11 +292,27 @@ function execPathFromPs(pid) {
  * ps 不是 —— spawn 的幂等检查用它兜底，防止对启动中的项目重复 spawn。
  */
 function findEditorProcessByProject(projectPath) {
-    try {
-        if (process.platform === 'win32') {
-            // TODO[win-verify]: 与 execPathFromPs 同理，Win 待实测；先不做 ps 兜底（仅靠注册表 + 锁）
-            return 0;
+    if (process.platform === 'win32') {
+        // 只读进程表。无权限、超时或无法识别主进程所属项目时，均不能据此启动。
+        var query = '[Console]::OutputEncoding=[Text.UTF8Encoding]::new($false);' +
+            '$p=@(Get-CimInstance Win32_Process -Filter "Name=\'CocosCreator.exe\'" -ErrorAction Stop | Select-Object ProcessId,CommandLine);' +
+            'ConvertTo-Json -InputObject $p -Compress';
+        var processes = JSON.parse(cp.execFileSync('powershell.exe', ['-NoProfile', '-NonInteractive', '-Command', query], {
+            encoding: 'utf8', timeout: 8000, windowsHide: true,
+        }));
+        var uncertain = false;
+        for (var entry of processes) {
+            var cmd = entry.CommandLine || '';
+            if (/\s--type(?:=|\s)/i.test(cmd)) continue;
+            var match = cmd.match(/\s--project(?:=|\s+)(?:"([^"]+)"|([^\s"]+))(?=\s|$)/i);
+            var candidate = match && (match[1] || match[2]);
+            if (!candidate || !path.isAbsolute(candidate) || !(entry.ProcessId > 0)) uncertain = true;
+            else if (projectKey(candidate) === projectKey(projectPath)) return entry.ProcessId;
         }
+        if (uncertain) throw new Error('无法确认 Windows Creator 主进程所属项目，已停止启动。请核对窗口或等待网关连接。');
+        return 0;
+    }
+    try {
         var out = cp.execFileSync('ps', ['-axo', 'pid=,command='], { encoding: 'utf-8', maxBuffer: 16 * 1024 * 1024 });
         var lines = out.split('\n');
         for (var i = 0; i < lines.length; i++) {
@@ -550,7 +577,7 @@ async function waitReady(projectPath, opts) {
 
     while (Date.now() - start < timeoutMs) {
         var hit = activeEditors().filter(function (e) {
-            return e.projectPath === projectPath && e.pid !== excludePid;
+            return projectKey(e.projectPath) === projectKey(projectPath) && e.pid !== excludePid;
         })[0];
 
         if (hit) {
@@ -598,7 +625,7 @@ var EDITOR_TOOLS = [
     {
         name: 'editor_restart',
         description: '[editor] 重启 Cocos 编辑器进程（kill 旧实例 → 重新拉起 → 等就绪）。' +
-            '不需要编辑器在运行也能调（挂 router 进程）。' +
+            '须确认目标实例已注册且用户已授权本次重启。' +
             '返回 oldPid / launchedPid / kill 结果 / ready 状态（含新 pid·port·url）。' +
             '同项目的 restart/spawn 跨 agent 互斥：撞到他人正在重启会报错，此时用 editor_wait_ready 等就绪，勿重试。' +
             '预览端口有活跃连接（有人正在调试）时默认拒绝，需与用户确认后传 force:true。',
@@ -678,14 +705,7 @@ async function handleEditorToolCall(name, args) {
     args = args || {};
 
     if (name === 'editor_restart') {
-        var target;
-        try {
-            target = resolveTarget(args);
-        } catch (e) {
-            // 无活跃实例但给了 projectPath → 进程崩溃/消失了，降级为冷启动 spawn（崩溃恢复闭环）
-            if (args.projectPath) return await handleEditorToolCall('editor_spawn', args);
-            throw e;
-        }
+        var target = resolveTarget(args);
         assertNoDebugSession('editor_restart', target, args.force);   // 调试现场开着就拒绝，先抛错再抢锁
         var execPath = resolveExecPath(target);     // kill 前解析，此时旧进程还活着，ps 兜底有效
         var projectPath = target.projectPath;
@@ -759,7 +779,7 @@ async function handleEditorToolCall(name, args) {
         try {
             // 幂等：同项目已有活跃实例直接返回（Cocos 不支持同项目多开）。
             // 检查放锁内，避免「对方刚 spawn 还没注册」的窗口里误判为不存在。
-            var spRunning = activeEditors().filter(function (e) { return e.projectPath === spProject; })[0];
+            var spRunning = activeEditors().find(function (e) { return projectKey(e.projectPath) === projectKey(spProject); });
             if (spRunning) {
                 return jsonContent({
                     action: 'spawn', alreadyRunning: true,
@@ -774,7 +794,7 @@ async function handleEditorToolCall(name, args) {
             if (spStartingPid) {
                 return jsonContent({
                     action: 'spawn', alreadyStarting: true, pid: spStartingPid,
-                    hint: '检测到同项目编辑器进程（pid=' + spStartingPid + '）正在启动但尚未注册，用 editor_wait_ready（传 projectPath）等它就绪，勿重复 spawn。若它实际卡死，先 editor_kill 该 pid 再 spawn。',
+                    hint: '检测到同项目编辑器进程（pid=' + spStartingPid + '）尚未注册，请用 editor_wait_ready（传 projectPath）等待连接。',
                 });
             }
             var spExec = resolveExecPathForSpawn(args, spProject);
