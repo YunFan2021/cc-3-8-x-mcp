@@ -206,7 +206,7 @@
 
 协议细节、localID 多层语义、踩坑与离线工具接入见：[`nested-prefab-protocol.md`](./nested-prefab-protocol.md)。
 
-cli 入口：`set-component-ref` op（refNode 是 stub 自动走 targetOverrides）；批量场景由 `tools/step-3-script/bind-prefab-components.ts` 覆盖。
+CLI 入口为 `set-component-ref`。目标为 stub 时自动写入 targetOverrides，多层路径用 `refSubNode` 数组，批量操作用 `batch`。详见[嵌套引用协议](./nested-prefab-protocol.md)。
 
 ---
 

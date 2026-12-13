@@ -24,7 +24,7 @@ prefab 是 JSON 数组，`__id__` 是数组下标，字符串替换会破坏所�
 
 **不适用 / 已知限制**：
 
-- 多层嵌套 stub（stub 内还有 stub）：CLI 支持 `refSubNode` 字符串数组路径，但更深层场景仍建议走 tools pipeline（`tools/step-3-script/bind-prefab-components.ts`）
+- 多层嵌套目标可用 `refSubNode` 字符串数组。路径须能逐层解析，在中间层只给组件类型无法定位节点。
 - 改 `.anim` 文件里的 AnimationClip / Track / Curve 结构：用 `cli/src/anim-primitives.js` 在脚本中处理，不通过 op
 - 脚本组件本身在 stub 内挂载（`mountedComponents`）的 @property 绑定：CLI 会抛错
 
@@ -38,7 +38,7 @@ cd <你的 Cocos 项目根目录>
 node extensions/cc-3-8-x-mcp/cli/bin/cocos-mcp-cli.js <command> [args]
 ```
 
-prefab 路径相对 `forest/` 项目根，不带 `forest/` 前缀：
+从目标 Creator 项目根目录执行时，使用相对该目录的 Prefab 路径，例如：
 
 ```
 assets/packages/common/setting/ui/SettingUI.prefab
@@ -78,6 +78,8 @@ npx tsc --noEmit
 ---
 
 ## 4. 命令完整参考
+
+资源查询和编辑用 `query`、`set`、`batch`、`anim`、`diff`、`create-prefab`、`extract-prefab`、`compact-prefab`。另有 `ensure-meta`、`fix-meta`、`build` 和 `open`。写入 meta、构建和启动编辑器各自遵循项目授权。`open` 是编辑器入口，游戏 Web 预览见[浏览器验证](../AGENTS.md#浏览器验证)。
 
 ```
 cocos-mcp-cli query <prefab> [--selector tree|node|find|field]
@@ -135,7 +137,7 @@ node bin/cocos-mcp-cli.js batch /tmp/ops.json \
 
 ### anim
 
-`.anim` 与 `.prefab` 同为 JSON 数组 + `__id__` 引用格式，复用 `editPrefab`。op 主要面向 cc.Node 树。改 AnimationClip / Track / Curve 结构请用 `cli/src/anim-primitives.js` 在脚本中处理。
+`anim query` 读取 AnimationClip 轨道和曲线，`anim batch` 支持 `offset-curve` 和 `set-keyframe-value`。曲线 ID 从当前文件查询，新增轨道等结构变更见[动画说明](./anim-schema.md)。
 
 ```bash
 node bin/cocos-mcp-cli.js anim query my.anim --selector tree
@@ -396,7 +398,7 @@ stub 节点（嵌套 prefab 实例）在 prefab JSON 里 `_name = ""`（空字�
 | `property` | string | ✓ | @property 字段名（如 `"_role"`） |
 | `refNode` | name / `{id}` / `{path}` | ✓ | 要绑定的目标节点。**stub 必须用 `{id:N}`**（_name 为 null） |
 | `refType` | string | 可选 | 目标类型。省略 = 取 refNode 第一个非引擎组件；`"cc.Node"` = 绑节点本身（localID = 嵌套 prefab 根节点 PrefabInfo.fileId） |
-| `refSubNode` | string \| string[] | 可选 | stub 内部子节点定位。**字符串**指定单层 stub 的子节点名；**字符串数组**优先按普通节点路径（如 `["content","title"]`）解析；找不到普通路径时再按多层嵌套 stub 链解析 |
+| `refSubNode` | string \| string[] | 可选 | stub 内部子节点定位。**字符串**指定单层 stub 的子节点名；**字符串数组**逐段定位普通子节点及嵌套实例，可混合使用 |
 
 **常见拼错**：`"comp"` → `componentType`，`"ref"` → `refNode`。schema 校验会友好提示。
 
@@ -487,6 +489,8 @@ stub 节点（嵌套 prefab 实例）在 prefab JSON 里 `_name = ""`（空字�
 ```
 
 主 prefab stub → 第一层嵌套内的 stub `B` → 第二层嵌套内的 `C` 节点上的 `cc.Label`。每跨一层 PrefabInstance 边界 push 一个 fileId 到 localID 链。1 层时仍可写字符串 `"B"`，向后兼容。
+
+路径可以混合普通子节点与多层嵌套 Prefab。节点名称按 Creator 的显示名解析（`_name` 的实例覆盖优先），跨层引用使用 `cc.PrefabInstance.fileId`，不能用该代理节点的 `cc.PrefabInfo.fileId`。例如 `refSubNode: ["wrapper", "title", "title"]` 可以穿过普通 wrapper，再进入 title 的嵌套实例。路径或实例 ID 无效时，整个 batch 保持原文件不变。
 
 ### 7.5 改 stub 内部某组件的字段
 
@@ -622,7 +626,7 @@ prefab JSON 里 stub 节点的 `_name` 是 `null`（不是字符串）。名字�
 
 ### 坑 3：localID 链多层嵌套
 
-CLI 的 `resolveLocalIdChain`（`src/editor/nested.js`）支持 `refSubNode` 字符串数组路径走多层。但每层都假定能按节点名定位 stub；不支持靠组件类型在中间层定位。极端深嵌套场景仍建议走 tools pipeline（`step-3-script/bind-prefab-components.ts`）。
+CLI 的 `resolveLocalIdChain`（`src/editor/nested.js`）支持 `refSubNode` 字符串数组路径走多层。但每层都假定能按节点名定位 stub；不支持靠组件类型在中间层定位。路径有歧义时先核对各层显示名与实例 fileId。
 
 ### 坑 4：root 节点检测依赖 `_parent === null`
 
@@ -731,7 +735,7 @@ jq '[.[] | select(.__type__ == "cc.TargetOverrideInfo")] | length' \
 - offline vs 编辑器路径决策：[`prefab-direct-edit.md`](./prefab-direct-edit.md)
 - `.anim` 文件结构：[`anim-schema.md`](./anim-schema.md)
 
-多层嵌套 localID 链的 tools pipeline 实现：`tools/step-3-script/bind-prefab-components.ts` 的 `resolveLocalIdChain`。
+多层目标由 `cli/src/editor/nested.js` 的 `resolveLocalIdChain` 解析，详见[嵌套协议](./nested-prefab-protocol.md)。
 
 ---
 
@@ -781,9 +785,4 @@ extensions/cc-3-8-x-mcp/cli/
 
 ### 测试
 
-```bash
-# 6 个测试文件 116 个用例
-for f in extensions/cc-3-8-x-mcp/cli/test/*.test.js; do
-  node --test "$f" 2>&1 | grep -E "^# (pass|fail)"
-done
-```
+按[扩展回归](../AGENTS.md#扩展回归)选择对应源码仓的测试。核对退出码及失败用例，记录实际执行范围。

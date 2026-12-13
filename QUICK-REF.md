@@ -2,7 +2,7 @@
 
 > 一页搞定。复杂场景看 [`doc/cli.md`](./doc/cli.md)。
 
-## 入口（在 `forest/` 项目根执行）
+## 入口（在目标 Creator 项目根目录执行）
 
 ```bash
 node extensions/cc-3-8-x-mcp/cli/bin/cocos-mcp-cli.js <command>
@@ -30,7 +30,7 @@ node extensions/cc-3-8-x-mcp/cli/bin/cocos-mcp-cli.js <command>
 | 看 stub 节点已写入的所有 propertyOverrides | `query <prefab> --selector overrides --id 58` |
 | 比较两个 prefab 字段差异 | `diff <a> <b>` |
 
-> ⚠️ **下方「改 prefab」各表列的是 op 名，不是独立子命令**——统一通过 `batch <prefab> ops.json` 执行（单条改动也要包成 `[{"op":"...",...}]`）。直接 `cli set-sprite-frame ...` 会报「未知子命令」。CLI 真正的子命令只有 `query` / `set`（单字段快捷写入 `set <prefab> <node> <field> <value>`）/ `batch` / `anim` / `diff`。写法见下方 §写 ops.json 速记。
+下表的 op 放入 JSON 数组，使用 `batch <prefab> ops.json` 执行。单字段快捷写入用 `set <prefab> <node> <field> <value>`。例如 `set-sprite-frame` 是 op，不能作为独立子命令调用。完整入口见 [CLI 命令](doc/cli.md#4-命令完整参考)。
 
 ### 改 prefab — 节点字段
 
@@ -83,7 +83,7 @@ node extensions/cc-3-8-x-mcp/cli/bin/cocos-mcp-cli.js <command>
 | 给脚本 @property 挂组件引用 | `set-component-ref`（refType=`cc.Button` 等） |
 | 给脚本 @property 挂 stub 内组件 | `set-component-ref`（refNode 是 stub，自动走 TargetOverrideInfo） |
 | 给脚本 @property 挂嵌套 prefab 内子节点组件 | `set-component-ref`（refSubNode 可用节点名 `"title"` 或普通路径数组 `["content","title"]`） |
-| 给脚本 @property 挂多层嵌套 stub 内组件 | `set-component-ref`（普通路径找不到时，refSubNode 字符串数组继续按多层 stub 链 `["A","B"]` 解析） |
+| 给脚本 @property 挂多层嵌套 stub 内组件 | `set-component-ref`（refSubNode 字符串数组可混合普通子节点与嵌套实例，按路径 `["A","B"]` 解析） |
 | 给脚本 @property **数组字段** 按索引挂载（`_items[0]`/`_items[1]`…） | `set-component-ref`（property 写 `"_items.0"` 或 `"_items[0]"`，多次调用各索引共存） |
 | 合并同节点重复组件（cli 字符串版 + 编辑器压缩版） | `dedupe-component` |
 

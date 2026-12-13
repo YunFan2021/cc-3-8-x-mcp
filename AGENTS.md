@@ -19,7 +19,7 @@
 
 先调用公开的 `gateway_list_editors`。将任务目标工程和结果中的 `projectPath` 规范化为真实绝对路径并精确匹配，仅使用 `transport=editor-bridge`、`gatewayApiVersion>=2`、`bridgeApiVersion=1` 的实例。由此确定项目后，再使用 Gateway 为该实例公开的项目工具。简称或工具前缀不能单独用于选项目。
 
-没有匹配项或无法唯一确定目标时，暂停涉及该实例的操作并报告。注册发现、心跳和鉴权由 Gateway 负责，客户端不扫描注册文件、读取 token 或直连私有 Bridge。
+优先用 `gateway_get_project_tools` 查询参数，再用 `gateway_call_project_tool` 调用原始工具名。同一项目多实例时，两次调用传相同的 `projectPath` 和已确认的 `pid`。没有匹配项或无法唯一确定目标时，暂停涉及该实例的操作并报告。注册发现、心跳和鉴权由 Gateway 负责，客户端不扫描注册文件、读取 token 或直连私有 Bridge。
 
 ## 预览 URL
 
@@ -55,7 +55,8 @@ offline CLI 写入磁盘后，按[Prefab 直改后的核验流程](doc/prefab-di
 | 批量改 prefab | `prefab_edit` / `prefab_batch` 或 `cocos-mcp-cli batch` |
 | 改 `.anim` 结构 | `cocos-mcp-cli anim` |
 | 查 AssetDB 资源信息 | `asset_query_assets` / `asset_query_info` |
-| 重导资源 | `asset_reimport` |
+| 重导资源 | `asset_reimport`，需要确认导入时用 `asset_reimport_confirm` |
+| 回读实例引用 | `scene_verify_bindings`，核对 `expectedAssetUuid` 和所查字段 |
 | 查场景运行态节点 | `scene_query_node_tree` / `scene_query_node` |
 | 调组件方法、扩展 Scene 脚本或改运行态属性 | `scene_execute_component_method` / `scene_execute_script` / `scene_set_property` |
 | 拿预览 URL | `preview_query_url` |
@@ -65,7 +66,7 @@ offline CLI 写入磁盘后，按[Prefab 直改后的核验流程](doc/prefab-di
 
 ## 浏览器验证
 
-用户明确要求游戏预览时，由 Gateway 查询预览 URL，在 Playwright / Chrome 中验证真实页面。编辑器软重载只影响编辑上下文。
+按所属项目授权和当次要求决定是否预览。需要时通过 Gateway 获取地址，用项目指定的浏览器工具验证真实页面。编辑器软重载只影响编辑上下文。
 
 推荐流程：
 
@@ -75,6 +76,10 @@ browser_navigate -> <preview_url>/?tid=<unique-id>
 browser_evaluate
 browser_take_screenshot
 ```
+
+## 扩展回归
+
+在扩展根按影响选择 `node --test cli/test/api.test.js`（Prefab）、`node --test router/test/offline-tools.test.js`（离线路由）或 `node --test server/test/tools.test.js`（编辑器工具）。CLI 和路由测试使用测试夹具与临时文件。离线结果与 Creator 导入、实例回读、游戏预览分别记录。
 
 ## 失败处理
 

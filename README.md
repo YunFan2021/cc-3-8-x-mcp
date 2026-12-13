@@ -24,7 +24,7 @@ Cocos Creator 3.8.x 专用的 Editor Bridge 扩展 + 离线 prefab 读写 CLI。
 |---|---|---|
 | [`AGENTS.md`](./AGENTS.md) | **Agent 使用规则**：Gateway 绑定、Editor Bridge、预览 URL、CLI/Gateway 分工 | agent 使用本插件前 |
 | [`QUICK-REF.md`](./QUICK-REF.md) | **一页速查表**：节点定位三式、场景 → op 对照、ops.json 速记、踩坑表 | agent 起手第一份，挑不到再翻 cli.md |
-| [`doc/cli.md`](./doc/cli.md) | **CLI 完整手册**：命令、26 个 op 全表、配方、已知坑、源码导航 | 改 `.prefab` / `.anim` 文件前必读 |
+| [`doc/cli.md`](./doc/cli.md) | **CLI 完整手册**：命令、op 表、配方、已知坑、源码导航 | 改 `.prefab` / `.anim` 文件前必读 |
 | [`doc/prefab-schema.md`](./doc/prefab-schema.md) | CC3 prefab JSON 结构速查（节点 / 组件 / 引用字段格式） | 看不懂 prefab 字段时查 |
 | [`doc/nested-prefab-protocol.md`](./doc/nested-prefab-protocol.md) | `cc.TargetOverrideInfo` 协议（跨 nested @property 挂载） | 调试 set-component-ref 跨 stub 失败时 |
 | [`doc/prefab-direct-edit.md`](./doc/prefab-direct-edit.md) | offline CLI vs 编辑器路径决策表 | 不确定该用 CLI 还是 scene_set_property 时 |
@@ -90,7 +90,7 @@ offline prefab tools（`prefab_query` / `prefab_edit` / `prefab_batch`）在 Gat
 |---|---|
 | scene | 查询/修改节点树，打开/保存/重载场景，调用组件方法 |
 | asset-db | 资源查询、导入、创建、保存、删除、移动 |
-| preview | 预览地址查询、浏览器控制、截图、JS 注入 |
+| preview | 查询预览地址、刷新 AssetDB 及软重载编辑器场景。游戏页面交互和截图交给浏览器工具 |
 | local | 本地状态、worktree 列表、.dev 目录管理 |
 
 ### 2. 全局 MCP Gateway
@@ -273,7 +273,7 @@ echo "restart-package" > temp/refresh
 ## 已知限制
 
 1. **stub 节点的组件字段**：`set-label-text` / `set-sprite-frame` / `set-nested-component-field` 已通过 `uuid-resolver.js` 解析 `CompPrefabInfo.fileId` 写入 stub 节点的 override
-2. **多层嵌套 stub**：CLI 已通过 `refSubNode` 字符串数组路径支持。极端深嵌套场景仍建议走 tools pipeline（`tools/step-3-script/bind-prefab-components.ts`）
+2. **多层嵌套 stub**：CLI 已通过 `refSubNode` 字符串数组路径支持。逐层核对目标路径和 `localID`。源组件挂在 stub 上时，`set-component-ref` 仍不支持写入。
 3. **offline 改完后按层核验**：磁盘写入、资源导入和编辑器实例分别核对。详见[直改后的操作流程](doc/prefab-direct-edit.md#offline-改完后的操作流程)。
 
 ---

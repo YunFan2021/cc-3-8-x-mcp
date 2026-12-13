@@ -2,7 +2,7 @@
 
 > 针对"主 prefab 里的脚本组件 @property 字段要引用嵌套 prefab（stub 代理）内部节点/组件"这一场景，cc3 有专门的 `cc.TargetOverrideInfo` 协议。本文档给出离线工具直接写 prefab JSON 时必须遵循的格式，附 Cocos 引擎运行时的展开走法与踩过的坑。
 >
-> 样本来源：`packages/module/game/merge/base/prefab/BottomView.prefab`（27 条 targetOverrides）、tools/step-3-script/bind-prefab-components.ts 的 `resolveLocalIdChain` + `addTargetOverride`。
+> 历史样本来自外部项目的 `BottomView.prefab`（27 条 targetOverrides）。本仓能力以 [CLI 手册](./cli.md) 和 `cli/src/editor/nested.js` 为准。
 
 ---
 
@@ -194,7 +194,7 @@ tools 侧的修法：`step-2-prefab/src/converter/PrefabBuilder.ts` 检测到 `n
 
 ### 5.5 localID 数组只有 1 段 vs 多段
 
-单层 nested（stub 展开后的根组件匹配）→ 1 段 fileId。多层 nested → N 段。cli 当前 `_resolveLocalIdChain` 实现只支持 1 层；多层由 tools/step-3-script/bind-prefab-components 的 `resolveLocalIdChain` 递归展开（见该文件的 fileId 链构造）。cli 要支持多层场景需要扩展，暂未实现。
+`resolveLocalIdChain` 支持多层目标。使用 `refSubNode` 字符串数组逐段定位，跨越嵌套边界时记录该层 `cc.PrefabInstance.fileId`，最后追加目标节点或组件的 fileId。普通子节点路径不会额外增加实例层。源组件在 stub 上的限制见上文。
 
 ---
 
@@ -204,7 +204,7 @@ tools 侧的修法：`step-2-prefab/src/converter/PrefabBuilder.ts` 检测到 `n
 |---|---|
 | 给 @property 字段挂跨 nested 引用 | `set-component-ref` op（refNode 是 stub 自动走 targetOverrides） |
 | 改 stub 内部组件字段（cc.Label._string 等） | `set-nested-component-field` op |
-| 批量跨 nested 挂载（数百字段） | tools/step-3-script/bind-prefab-components.ts（stage 3 pipeline） |
+| 批量跨 nested 挂载 | 用 `batch` 运行多条 `set-component-ref`，先 `--dry-run`，再检查实际写入的 localID 与实例引用 |
 | 手工修单个 prefab 快速验证 | `set-component-ref` + dry-run 查 targetOverrides 数组 |
 
 ---

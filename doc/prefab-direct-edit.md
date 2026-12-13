@@ -34,7 +34,7 @@ Cocos Creator 编辑器将 prefab 序列化为 JSON 文件存储在磁盘上。�
 | 改普通节点 Label 文字 | **offline**（prefab_edit） | 同上 |
 | 改普通节点 SpriteFrame | **offline**（prefab_batch，op: set-sprite-frame） | `set` 子命令不支持，必须走 batch |
 | 改 stub 节点普通字段（position / active） | **offline**（prefab_edit） | 工具自动路由到 propertyOverrides |
-| 改 stub 节点组件字段（Label._string / Sprite._spriteFrame） | **当前不支持** | 需跨 prefab 读取组件 fileId，未实现；必须在编辑器里手改 |
+| 改 stub 内 Label 文字或 SpriteFrame | **offline**（`set-label-text` / `set-sprite-frame`） | 解析子 Prefab 的组件 fileId，向父实例写覆盖值 |
 | 查节点树结构 | **offline**（prefab_query）更快 | 纯文件解析，无需编辑器在线；但看不到运行时动态状态 |
 | 查编辑器加载的节点和绑定 | **editor**（`scene_query_node`、`scene_verify_bindings`） | 回读当前实例 |
 | 确认资源重新导入 | **editor**（`asset_reimport_confirm`） | 检查 AssetDB 的导入结果 |
@@ -48,7 +48,7 @@ Cocos Creator 编辑器将 prefab 序列化为 JSON 文件存储在磁盘上。�
 1. 先核对磁盘差异，保护编辑器中的未保存改动，避免旧实例保存覆盖新文件。用 Gateway 绑定项目后，对需确认的资源调用 `asset_reimport_confirm`，传 `url` 和当前编辑资源的 `expectedAssetUuid`。外层操作完成且 `import.status=imported` 证明导入完成。
 2. 回读目标 Prefab 实例。用 `scene_verify_bindings(expectedAssetUuid, checks)` 核对资源引用；`matched` 只覆盖所查字段。导入完成、实例未验证时分别记录。
 3. 如确需刷新资产并软重载当前编辑器场景，传 `expectedAssetUuid` 调用 `preview_refresh_and_reload`。只在目标一致、`dirty=false` 时进行；遇到挂起或状态不明先核查，重载后再回读。
-4. 用户明确要求游戏预览时，查询项目预览 URL 并在浏览器检查实际画面或交互。“先不预览”时止于已完成的编辑器层级，报告视觉未验。
+4. 任务需要且[所属项目允许预览](../AGENTS.md#浏览器验证)时，查询项目预览 URL 并在浏览器检查实际画面或交互。“先不预览”时止于已完成的编辑器层级，报告视觉未验。
 
 ---
 
@@ -68,12 +68,12 @@ Cocos Creator 编辑器将 prefab 序列化为 JSON 文件存储在磁盘上。�
 
 → offline 工具的 `editPrefab` 路径已自动维护该列表。
 → 手动拼 op 绕过高层 API 时必须自己维护。
-→ 详见 [prefab-schema.md § 4 坑二](./prefab-schema.md) 和 cli/README.md 地雷二。
+详见 [Prefab 结构](./prefab-schema.md) 和 [CLI 操作表](./cli.md#6-op-全表)。
 
-### 坑 3：stub 节点组件字段当前不支持离线写入
+### 坑 3：区分组件字段覆盖和跨实例引用
 
-覆写 stub 节点的组件字段（如 `cc.Label._string`、`cc.Sprite._spriteFrame`）需要跨 prefab 文件读取该组件的 `cc.CompPrefabInfo.fileId`，当前 offline 工具未实现该能力。调用时会抛 `unsupported` 错误并不落盘。
+用 `set-label-text` 或 `set-sprite-frame` 时，按需用 `labelNode` 或 `spriteNode` 指定子节点。其他组件字段用 `set-nested-component-field`。先确认子 Prefab 能解析且组件匹配，干跑后检查 `propertyOverrides` 和目标实例。
 
-**当前 workaround**：在 Cocos 编辑器里手动改这类属性，或通过 `editor tool: scene_set_property` 在运行时改（重启后失效）。后续版本将在 overrides.js 中实现跨 prefab fileId 查找。
+给普通节点上的脚本绑定嵌套目标用 `set-component-ref`，核对 `targetOverrides`。源组件自身挂在 stub 上的绑定仍受限。移除和平替组件只适用于普通节点。
 
-→ 详见 cli/README.md 地雷一。
+详见 [CLI 组件引用](./cli.md#6-op-全表) 和[嵌套协议](./nested-prefab-protocol.md)。
