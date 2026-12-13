@@ -5,6 +5,7 @@ const { parsePrefab } = require('../../parse.js');
 const { getStubInnerRootFileId } = require('../../overrides.js');
 const { resolveUuidToPath } = require('../../uuid-resolver.js');
 const { findRootPrefabInfo, isStub, resolveNode } = require('../helpers.js');
+const { normalizePropertyPath } = require('../nested.js');
 const { syncNestedRoots } = require('../id-utils.js');
 
 function fail(message) { throw new Error(`editPrefab [unpack-nested-prefab]: ${message}`); }
@@ -85,7 +86,7 @@ function appendPropertyOverride(elements, address, path, value) {
   instance.propertyOverrides.push(append(elements, {
     __type__: 'CCPropertyOverrideInfo',
     targetInfo: append(elements, { __type__: 'cc.TargetInfo', localID: address.chain }),
-    propertyPath: path,
+    propertyPath: normalizePropertyPath(path),
     value,
   }));
 }
@@ -134,6 +135,7 @@ function rebindOverrides(prefabData, hostInfo, outerId, resolveAddress, inherite
   }
   for (const ref of inheritedRefs) {
     const row = deref(elements, ref);
+    if (Array.isArray(row.propertyPath)) row.propertyPath = normalizePropertyPath(row.propertyPath);
     keep(ref, { id: row.source.__id__, chain: row.sourceInfo ? localId(elements, row.sourceInfo) : undefined }, row.propertyPath);
   }
   for (const ref of hostInfo.targetOverrides || []) {
@@ -158,7 +160,8 @@ function rebindOverrides(prefabData, hostInfo, outerId, resolveAddress, inherite
       row.sourceInfo = source.chain ? append(elements, { __type__: 'cc.TargetInfo', localID: source.chain }) : null;
       row.target = { __id__: target.id };
       row.targetInfo = append(elements, { __type__: 'cc.TargetInfo', localID: target.chain });
-      keep(ref, source, path);
+      row.propertyPath = normalizePropertyPath(path);
+      keep(ref, source, row.propertyPath);
       continue;
     }
 
@@ -170,7 +173,7 @@ function rebindOverrides(prefabData, hostInfo, outerId, resolveAddress, inherite
     }
     if (source.chain) appendPropertyOverride(elements, source, path, targetRef);
     else setField(elements[source.id], path, targetRef);
-    const key = JSON.stringify([source.id, source.chain, path]);
+    const key = JSON.stringify([source.id, source.chain, normalizePropertyPath(path)]);
     for (let i = kept.length - 1; i >= 0; i--) {
       if (kept[i].key === key) kept.splice(i, 1);
     }

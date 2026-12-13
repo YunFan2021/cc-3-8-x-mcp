@@ -20,7 +20,7 @@ const { resolveLocalIdChain, addRootTargetOverride } = require('../nested.js');
 // ─── propertyPath 解析 ────────────────────────────────────────
 //
 // 把 property 字符串拆成 propertyPath 数组，传给 addRootTargetOverride
-// 和 setByPropertyPath，统一用数字表示数组索引（Cocos 引擎序列化格式）。
+// 和 setByPropertyPath。数字用于识别普通数组，跨 Prefab 写出时由前者转成字符串。
 //
 // 例：
 //   "_role"     → ["_role"]

@@ -192,6 +192,7 @@ function getNestedNodeFileId(hostPrefabPath, elements, stubNodeId, nodeName) {
  * @param {*}        value         要写入的值
  */
 function setStubCompOverride(prefabData, stubNodeId, compFileId, propertyPath, value) {
+  const normalizedPath = normalizePropertyPath(propertyPath);
   const { elements } = prefabData;
 
   const stubNode = elements[stubNodeId];
@@ -216,9 +217,10 @@ function setStubCompOverride(prefabData, stubNodeId, compFileId, propertyPath, v
 
       if (
         Array.isArray(info.propertyPath) &&
-        info.propertyPath.length === propertyPath.length &&
-        info.propertyPath.every((p, i) => p === propertyPath[i])
+        info.propertyPath.length === normalizedPath.length &&
+        normalizePropertyPath(info.propertyPath).every((p, i) => p === normalizedPath[i])
       ) {
+        info.propertyPath = normalizedPath;
         info.value = value;
         return;
       }
@@ -235,7 +237,7 @@ function setStubCompOverride(prefabData, stubNodeId, compFileId, propertyPath, v
   const overrideInfo = {
     __type__: 'CCPropertyOverrideInfo',
     targetInfo: { __id__: targetInfoId },
-    propertyPath: [...propertyPath],
+    propertyPath: normalizedPath,
     value,
   };
   const overrideInfoId = elements.length;
@@ -358,28 +360,10 @@ function _loadNestedPrefab(hostPrefabPath, elements, stubNodeId) {
   return { nestedPath, nestedData };
 }
 
-// ─── propertyPath 数组索引 normalize ─────────────────────────────────────────
-//
-// Cocos 编辑器加载 prefab 时按 JSON 类型区分属性名（string）与数组索引（number）。
-// 若数组索引以 string 形式写入（如 "0" 代替 0），编辑器无法匹配对应数组槽，
-// TargetOverrideInfo 静默失效（inspector 显示空）。
-//
-// 使用方法：
-//   addRootTargetOverride 在写入前调用 normalizePropertyPath，
-//   保证任何经由字符串解析（"_items.0"、"_items[0]"）或直接传入的数字 string
-//   都被转换为 number 类型的数组索引。
-//
-// 例：["_items", "0"] → ["_items", 0]
-//     ["_items",  0 ] → ["_items", 0]  （已是 number，不变）
-//     ["_role"      ] → ["_role"    ]  （无下标，不变）
-
+// 两种覆盖的 propertyPath 都是 string[]。Creator 3.8.8 遇到末段数字 0 时，
+// 属性覆盖跳过该项，跨 Prefab 引用则提前返回并跳过所有后续项。
 function normalizePropertyPath(path) {
-  return path.map(function(seg) {
-    if (typeof seg === 'string' && /^\d+$/.test(seg)) {
-      return parseInt(seg, 10);
-    }
-    return seg;
-  });
+  return path.map(seg => typeof seg === 'number' ? String(seg) : seg);
 }
 
 /**
@@ -387,8 +371,7 @@ function normalizePropertyPath(path) {
  * + cc.TargetInfo，实现跨 stub @property 挂载。
  *
  * @param {(string|number)[]} propertyPath  属性路径数组，普通字段如 ["_role"]，
- *   数组字段元素如 ["_items", 0]（索引用数字而非字符串）。
- *   传入字符串形式的数字索引（如 "0"）会被内部自动转为 number，调用方无需预处理。
+ *   数组索引接受数字或字符串，写出为 ["_items", "0"]。
  */
 function addRootTargetOverride(prefabData, rootId, sourceCompId, propertyPath, targetStubId, localIdChain) {
   const { elements } = prefabData;
@@ -397,12 +380,8 @@ function addRootTargetOverride(prefabData, rootId, sourceCompId, propertyPath, t
     throw new Error(`addRootTargetOverride: 找不到主 prefab root PrefabInfo（rootId=${rootId}）`);
   }
 
-  // 确保数组索引为 number 类型（Cocos 编辑器按类型匹配，string "0" ≠ number 0）
+  // 比较完整路径，兼容旧版数字索引，仅在命中同一绑定时修正旧路径。
   const normalizedPath = normalizePropertyPath(propertyPath);
-
-  // 幂等：已存在同 source/propertyPath/target/localID 的 override 直接返回
-  // 注意：dedupe key 使用完整 propertyPath 数组比对，
-  // 允许同一字段名但不同索引（如 ["_items",0] vs ["_items",1]）共存。
   const existingRefs = Array.isArray(rootPrefabInfo.targetOverrides) ? rootPrefabInfo.targetOverrides : [];
   for (const r of existingRefs) {
     if (typeof r.__id__ !== 'number') continue;
@@ -410,13 +389,14 @@ function addRootTargetOverride(prefabData, rootId, sourceCompId, propertyPath, t
     if (!ov || ov.__type__ !== 'cc.TargetOverrideInfo') continue;
     if (!ov.source || ov.source.__id__ !== sourceCompId) continue;
     if (!Array.isArray(ov.propertyPath) || ov.propertyPath.length !== normalizedPath.length) continue;
-    if (!ov.propertyPath.every((p, i) => p === normalizedPath[i])) continue;
+    if (!normalizePropertyPath(ov.propertyPath).every((p, i) => p === normalizedPath[i])) continue;
     if (!ov.target || ov.target.__id__ !== targetStubId) continue;
     const tiRef = ov.targetInfo;
     if (!tiRef || typeof tiRef.__id__ !== 'number') continue;
     const ti = elements[tiRef.__id__];
     if (!ti || !Array.isArray(ti.localID)) continue;
     if (ti.localID.length !== localIdChain.length) continue;
+    ov.propertyPath = normalizedPath;
     if (ti.localID.every((v, i) => v === localIdChain[i])) return;
     ti.localID = localIdChain.slice();
     return;
@@ -432,21 +412,14 @@ function addRootTargetOverride(prefabData, rootId, sourceCompId, propertyPath, t
     __type__: 'cc.TargetOverrideInfo',
     source: { __id__: sourceCompId },
     sourceInfo: null,
-    propertyPath: normalizedPath.slice(),
+    propertyPath: normalizedPath,
     target: { __id__: targetStubId },
     targetInfo: { __id__: targetInfoId },
   });
   if (!Array.isArray(rootPrefabInfo.targetOverrides)) {
     rootPrefabInfo.targetOverrides = [];
   }
-  // 插入策略：
-  //   - 单字段 override（propertyPath.length === 1，如 ["_btnClose"]）：插到所有
-  //     数组字段 override 之前。
-  //   - 数组字段 override（propertyPath.length > 1，如 ["_items", 0]）：追加到末尾。
-  //
-  // 为什么：Cocos 加载 prefab 时，若 rootTargetOverrides 数组里前面有数组字段
-  // override，后面位置的单字段 override 会被静默跳过（实测 cocos 3.8.x 行为，
-  // 见 forest/extensions/cc-3-8-x-mcp/doc/cli.md 坑 14）。单字段插前面规避此 bug。
+  // 保留原有单字段优先的写入顺序，减少既有资源差异。
   const newRef = { __id__: overrideId };
   const isSingleField = normalizedPath.length === 1;
   if (isSingleField) {

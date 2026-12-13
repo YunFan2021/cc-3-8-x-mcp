@@ -692,21 +692,13 @@ CLI 行为（2026-05-20 修，`cli/src/overrides.js`）：
 
 诊断方法：在主 prefab JSON 里 grep `CCPropertyOverrideInfo` 找到目标条目，看 `targetInfo.localID[0]` 是否等于「嵌套 prefab 内根节点的 PrefabInfo.fileId」（在嵌套 prefab JSON 里直接 grep 根节点的 `fileId` 字段，或用 `query --selector overrides --id <stubId>` 看 cli 报告）。
 
-### 坑 14：rootTargetOverrides 单字段 override 必须排在数组字段 override 之前
+### 坑 14：嵌套 Prefab 数组索引 0 会影响后续绑定
 
-Cocos 加载 prefab 时遍历 `cc.PrefabInfo.targetOverrides` 数组应用 override。**实测 cocos 3.8.x 行为**：若数组前面有数组字段 override（`propertyPath = ["_items", N]`），数组后面的单字段 override（`propertyPath = ["_btnClose"]`）会被静默跳过，运行时 `ui._btnClose === null`。
+`cc.TargetOverrideInfo.propertyPath` 是字符串数组。Creator 3.8.8 的 `applyTargetOverrides` 取出路径末段后检查真值。数字 `0` 会让函数提前返回，当前项和后续引用都不会赋值。字符串 `"0"` 能正确定位首项。
 
-最小可复现：TurnUI 有 14 个 `_items[N]` override，新 `set-component-ref _btnClose` 追加到数组末尾 → cocos 加载后 `ui._btnClose` 为 null。把这条 `_btnClose` 用 Python 移到数组首位 → 立即正常。对照实验同样的文件 mtime + reimport 流程，仅位置差异就触发不同结果，确认是顺序问题不是 reimport 时机。
+用同一子 Prefab，依次绑定数组下标 1、0、2，再绑定单字段。编辑器实例回读中，数字组仅下标 1 成功，字符串组三项及后续单字段均成功。
 
-CLI 防护（2026-05-20 修，`cli/src/editor/nested.js` `addRootTargetOverride`）：
-
-1. **新条目按 `propertyPath.length` 分插**：
-   - `length === 1`（单字段，如 `["_btnClose"]`）：`splice` 到第一个数组字段 override 之前
-   - `length > 1`（数组字段，如 `["_items", 0]`）：`push` 到末尾
-2. 已有的单字段 override 之间相对顺序不变（每次插入都在最后一个单字段之后、第一个数组字段之前）
-3. 历史脏数据需手工迁移（Python `pop(idx) + insert(0, ref)` 或者 `splice(arrayBoundary, 0, ref)`）
-
-诊断方法：用 `query --selector tree` 拿 prefab 整体结构，然后看 root `cc.PrefabInfo.targetOverrides` 数组里第一个 `propertyPath.length > 1` 条目的位置——之前的所有条目（包括目标单字段）能正常加载，之后的单字段都会被跳过。
+`set-component-ref` 接受 `_items.0` 和 `_items[0]`，跨 Prefab 引用写出为 `["_items", "0"]`。普通节点仍按数组赋值。CLI 保留单字段优先的顺序。排查旧资源时检查路径末段的类型，修正对应绑定后重新导入并按节点 UUID 回读各项和后续字段。仅调整顺序无法修复第 0 项。
 
 ---
 

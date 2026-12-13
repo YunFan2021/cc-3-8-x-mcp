@@ -1849,6 +1849,23 @@ test('FIX-2 set-component-ref: 普通节点数组字段 — 分批调用不互�
   assert.equal(r1._name, 'touchArea', '分批调用后 _items[1] 指向 touchArea');
 });
 
+test('setStubCompOverride: 旧数字 0 原位更新，新增下标写成字符串', () => {
+  const { setStubCompOverride } = require('../src/editor/nested.js');
+  const elements = [
+    { _prefab: { __id__: 1 } },
+    { instance: { __id__: 2 } },
+    { __type__: 'cc.PrefabInstance', propertyOverrides: [{ __id__: 3 }] },
+    { __type__: 'CCPropertyOverrideInfo', targetInfo: { __id__: 4 }, propertyPath: ['values', 0], value: 1 },
+    { __type__: 'cc.TargetInfo', localID: ['comp'] },
+  ];
+  setStubCompOverride({ elements }, 0, 'comp', ['values', '0'], 2);
+  setStubCompOverride({ elements }, 0, 'comp', ['values', 1], 3);
+  const rows = elements[2].propertyOverrides.map(ref => elements[ref.__id__]);
+  assert.deepEqual(rows.map(row => [row.propertyPath, row.value]), [
+    [['values', '0'], 2], [['values', '1'], 3],
+  ]);
+});
+
 test('FIX-2 addRootTargetOverride: 数组 propertyPath 各索引独立不被幂等覆盖', () => {
   // Unit test: 直接调 addRootTargetOverride，构造最小 prefabData
   const { addRootTargetOverride } = require('../src/editor/nested.js');
@@ -1885,4 +1902,18 @@ test('FIX-2 addRootTargetOverride: 数组 propertyPath 各索引独立不被幂�
   assert.ok(paths.includes(JSON.stringify(['_items', '0'])), '应含 ["_items", "0"]');
   assert.ok(paths.includes(JSON.stringify(['_items', '1'])), '应含 ["_items", "1"]');
   assert.ok(paths.includes(JSON.stringify(['_items', '2'])), '应含 ["_items", "2"]');
+
+  // 模拟旧版数字下标。重复绑定应原位修正，不能追加一条被数字 0 截断的新记录。
+  ovs[0].propertyPath = ['_items', 0];
+  addRootTargetOverride(prefabData, rootId, sourceCompId, ['_items', '0'], stubId, ['fid-A']);
+  assert.deepEqual(ovs[0].propertyPath, ['_items', '0']);
+  addRootTargetOverride(prefabData, rootId, sourceCompId, ['_items', 0], stubId, ['fid-D']);
+  assert.deepEqual(rootPI.targetOverrides.map(r => {
+    const ov = elements[r.__id__];
+    return [ov.propertyPath, elements[ov.targetInfo.__id__].localID];
+  }), [
+    [['_items', '0'], ['fid-D']],
+    [['_items', '1'], ['fid-B']],
+    [['_items', '2'], ['fid-C']],
+  ]);
 });
