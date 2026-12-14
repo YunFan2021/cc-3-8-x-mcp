@@ -21,6 +21,8 @@
 
 优先用 `gateway_get_project_tools` 查询参数，再用 `gateway_call_project_tool` 调用原始工具名。同一项目多实例时，两次调用传相同的 `projectPath` 和已确认的 `pid`。没有匹配项或无法唯一确定目标时，暂停涉及该实例的操作并报告。注册发现、心跳和鉴权由 Gateway 负责，客户端不扫描注册文件、读取 token 或直连私有 Bridge。
 
+绑定后，编辑上下文稳定时可并行执行互不依赖的只读查询。同一实例的切换、保存、属性写入、导入和软重载交给一个执行者按序操作。上下文改变后重新核对目标，遇到 `busy`、`pending` 或 `unconfirmed` 先查原操作，不重复派发。
+
 ## 预览 URL
 
 预览 URL 只允许来自：
@@ -42,6 +44,8 @@
 已有 query 时用 `&tid=`。本地服务器、测试账号、业务参数由项目文档声明。
 
 ## 资源修改后刷新
+
+同一资源、关联的 `.meta` 及相互依赖的序列化改动由同一执行者写入。避免 CLI 与编辑器同时改写目标。
 
 offline CLI 写入磁盘后，按[Prefab 直改后的核验流程](doc/prefab-direct-edit.md#offline-改完后的操作流程)选择步骤。定向导入检查资源，实例回读检查绑定；多个文件的修改本身不要求软重载或游戏预览。
 
@@ -79,7 +83,7 @@ browser_take_screenshot
 
 ## 扩展回归
 
-在扩展根按影响选择 `node --test cli/test/api.test.js`（Prefab）、`node --test router/test/offline-tools.test.js`（离线路由）或 `node --test server/test/tools.test.js`（编辑器工具）。CLI 和路由测试使用测试夹具与临时文件。离线结果与 Creator 导入、实例回读、游戏预览分别记录。
+在扩展根按影响选择 `node --test cli/test/api.test.js`（Prefab）、`node --test router/test/offline-tools.test.js`（离线路由）或 `node --test server/test/tools.test.js`（编辑器工具）。CLI 和路由测试使用测试夹具与临时文件。夹具和输出互不影响时可并行测试，生成或覆盖同一夹具时按序执行。离线结果与 Creator 导入、实例回读、游戏预览分别记录。
 
 ## 失败处理
 
