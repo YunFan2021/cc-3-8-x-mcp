@@ -553,6 +553,10 @@ function hasReadyAssetText(txt) {
     try {
         var parsed = JSON.parse(txt);
         if (Array.isArray(parsed)) return parsed.length > 0;
+        // 当前 asset_query_assets 返回 { assets }，空清单或异常字段不得回退为旧格式的成功响应。
+        if (parsed && Object.hasOwn(parsed, 'assets')) {
+            return Array.isArray(parsed.assets) && parsed.assets.length > 0;
+        }
         if (parsed && Array.isArray(parsed.content)) return parsed.content.length > 0;
     } catch (e) {
         return false;

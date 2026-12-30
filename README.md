@@ -189,6 +189,10 @@ prefab_query                   →  Gateway 本地执行（cli），无需编辑
 
 游戏页面的打开、刷新、交互和截图按[浏览器验证](AGENTS.md#浏览器验证)执行。
 
+**Creator 3.8.8 全新隔离工程首启**。仅在获准创建的独立工程首次启动前，将 `settings/v2/packages/scene.json` 的 `current-scene` 设为目标 `.scene.meta` 的资源 UUID，保留其他设置。不要改已有工程的场景选择。接入扩展、启停编辑器和运行预览均按当次授权执行。
+
+`editor_spawn` 返回的 `ready.projectReady` 或 `editor_wait_ready` 返回的 `result.projectReady` 表示项目资源查询就绪。按[绑定规则](AGENTS.md#绑定当前项目)确认实例，再限时只读查询 `scene_query_context` 和 `scene_query_node_tree`，核对目标资源 UUID、根节点及特征节点。启动中的短暂未知状态可等待复查，不能据此保存、强制切换或重复启动。预览还需核对浏览器运行场景和实际出帧。
+
 ### local 域（需编辑器运行）
 
 | Tool | 说明 |

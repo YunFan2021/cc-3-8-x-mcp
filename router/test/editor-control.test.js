@@ -63,6 +63,19 @@ test('hasReadyAssetResult accepts text JSON content', () => {
     assert.equal(result, true);
 });
 
+test('hasReadyAssetResult distinguishes current assets from empty or malformed replies', () => {
+    const probe = text => hasReadyAssetResult({ result: { content: [{ type: 'text', text }] } });
+    const entries = [{ name: 'scene', url: 'db://assets/scene' }];
+    assert.equal(probe(JSON.stringify({ assets: entries })), true);
+    for (const assets of [[], null, 'pending', { length: 1 }]) {
+        assert.equal(probe(JSON.stringify({ assets })), false);
+        assert.equal(probe(JSON.stringify({ assets, content: entries })), false);
+    }
+    assert.equal(probe('invalid JSON'), false);
+    assert.equal(probe(JSON.stringify({ content: entries })), true);
+    assert.equal(hasReadyAssetResult({ result: entries }), true);
+});
+
 test('hasReadyAssetResult rejects empty or error results', () => {
     assert.equal(hasReadyAssetResult({ result: { content: [] } }), false);
     assert.equal(hasReadyAssetResult({ error: { message: 'not ready' } }), false);
